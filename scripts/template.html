@@ -51,6 +51,10 @@
   label.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
   .row.hl .band { fill: #F49A7E; opacity: .16; }
   .row.hl .name { fill: #1F1F29; font-weight: 600; }
+  .seg { display: inline-flex; background: #E9E5EE; border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { font: inherit; font-size: 13px; border: none; border-radius: 8px; padding: 5px 12px; background: transparent; color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--fg); font-weight: 500; box-shadow: 0 1px 2px rgba(30,30,50,.08); }
+  .seg button:focus-visible { outline: 2px solid var(--fw); outline-offset: 1px; }
   .key-span { width: 22px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(124,131,242,.45), rgba(244,154,126,.45)); }
   label.sort { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
@@ -91,6 +95,11 @@
       <span><svg class="key key-crown" viewBox="0 0 10 8" aria-hidden="true"><path class="crown" d="M0,8 L0,1.5 L2.8,4.2 L5,0 L7.2,4.2 L10,1.5 L10,8 Z"/></svg>World champion (number = titles)</span>
     </div>
     <div class="controls">
+    <div class="seg" id="axis" role="group" aria-label="X-axis">
+      <button type="button" data-axis="race" aria-pressed="true">Career races</button>
+      <button type="button" data-axis="year" aria-pressed="false">Calendar year</button>
+      <button type="button" data-axis="age" aria-pressed="false">Driver's age</button>
+    </div>
     <input type="search" id="find" list="drivers" placeholder="Find a driver" aria-label="Find a driver">
     <datalist id="drivers"></datalist>
     <label class="toggle"><input type="checkbox" id="notes" checked> Show notes</label>
@@ -120,7 +129,37 @@ const DATA = __DATA__;
 if (new URLSearchParams(location.search).has('og')) document.body.classList.add('og');
 let sortKey = 'last_race';
 document.getElementById('count').textContent = DATA.length;
-let highlight = null, showNotes = true;
+let highlight = null, showNotes = true, axis = 'race';
+const MS = 365.25 * 864e5;
+const yearOf = (d) => { const t = new Date(d + 'T00:00:00Z'); const y = t.getUTCFullYear(); return y + (t - Date.UTC(y, 0, 1)) / MS; };
+DATA.forEach((r) => {
+  const dob = new Date(r.dob + 'T00:00:00Z');
+  const ageOf = (d) => (new Date(d + 'T00:00:00Z') - dob) / MS;
+  r.pos = {
+    race: { first_race: r.first_race, first_win: r.first_win, last_win: r.last_win, last_race: r.last_race },
+    year: Object.fromEntries(['first_race', 'first_win', 'last_win', 'last_race'].map((k, i) => [k, yearOf(r.dates[i])])),
+    age: Object.fromEntries(['first_race', 'first_win', 'last_win', 'last_race'].map((k, i) => [k, ageOf(r.dates[i])])),
+  };
+  r.winPos = { race: r.win_races, year: r.win_dates.map(yearOf), age: r.win_dates.map(ageOf) };
+});
+const P = (r, f) => r.pos[axis][f];
+const fmtAge = (a) => a.toFixed(1).replace(/\.0$/, '');
+const youngest = DATA.reduce((a, b) => (b.pos.age.first_win < a.pos.age.first_win ? b : a));
+const oldest = DATA.reduce((a, b) => (b.pos.age.last_win > a.pos.age.last_win ? b : a));
+const AXES = {
+  race: { label: 'Grand Prix races in career →', domain: () => [0, d3.max(DATA, (r) => r.last_race)], fmt: null },
+  year: { label: 'Calendar year →', domain: () => [1950, d3.max(DATA, (r) => r.pos.year.last_race)], fmt: d3.format('d') },
+  age: { label: "Driver's age →", domain: () => [Math.floor(d3.min(DATA, (r) => r.pos.age.first_race)) - 1, d3.max(DATA, (r) => r.pos.age.last_race)], fmt: null },
+};
+const AGE_NOTES = {
+  [youngest.id]: (r) => `Youngest winner, at ${fmtAge(r.pos.age.first_win)}`,
+  [oldest.id]: (r) => `Oldest winner, at ${fmtAge(r.pos.age.last_win)}`,
+};
+document.querySelectorAll('#axis button').forEach((b) => b.addEventListener('click', () => {
+  axis = b.dataset.axis;
+  document.querySelectorAll('#axis button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+  draw();
+}));
 const NOTES = {
   fangio: (r) => `Best win rate ever: ${r.wins} wins in ${r.last_race} races`,
   perez: (r) => `Longest wait: ${r.first_win} races to a first win`,
@@ -171,13 +210,13 @@ function draw() {
   const m = { top: 28, right: 46, bottom: 38, left: nameW + 12 };
   const H = m.top + m.bottom + rows.length * rowH;
   svg.attr('viewBox', `0 0 ${W} ${H}`);
-  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.last_race)]).nice().range([m.left, W - m.right]);
+  const x = d3.scaleLinear().domain(AXES[axis].domain()).nice().range([m.left, W - m.right]);
   const y = d3.scaleBand().domain(rows.map((r) => r.driver)).range([m.top, H - m.bottom]).padding(0.2);
   const ticks = Math.max(3, Math.floor((W - m.left) / 70));
 
-  svg.append('g').attr('transform', `translate(0,${m.top})`).call(d3.axisTop(x).ticks(ticks).tickSize(-(H - m.top - m.bottom))).call((g) => g.select('.domain').remove());
-  svg.append('g').attr('transform', `translate(0,${H - m.bottom})`).call(d3.axisBottom(x).ticks(ticks).tickSize(0)).call((g) => g.select('.domain').remove())
-    .append('text').attr('class', 'axis-label').attr('x', (m.left + W - m.right) / 2).attr('y', 30).attr('text-anchor', 'middle').text('Grand Prix races in career →');
+  svg.append('g').attr('transform', `translate(0,${m.top})`).call(d3.axisTop(x).ticks(ticks, AXES[axis].fmt).tickSize(-(H - m.top - m.bottom))).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(0,${H - m.bottom})`).call(d3.axisBottom(x).ticks(ticks, AXES[axis].fmt).tickSize(0)).call((g) => g.select('.domain').remove())
+    .append('text').attr('class', 'axis-label').attr('x', (m.left + W - m.right) / 2).attr('y', 30).attr('text-anchor', 'middle').text(AXES[axis].label);
 
   const grad = svg.append('defs').append('linearGradient').attr('id', 'span-grad');
   grad.append('stop').attr('offset', '0%').attr('stop-color', pal.fw).attr('stop-opacity', 0.28);
@@ -193,32 +232,37 @@ function draw() {
     gg.append('path').attr('class', 'crown').attr('d', 'M0,8 L0,1.5 L2.8,4.2 L5,0 L7.2,4.2 L10,1.5 L10,8 Z').attr('transform', `translate(${cx},${cy - 4.6})`);
     if (r.titles.length > 1) gg.append('text').attr('class', 'crown-n').attr('x', cx - 2).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'end').text(r.titles.length);
   });
-  g.append('line').attr('x1', (r) => x(r.first_race)).attr('x2', (r) => x(r.last_race)).attr('y1', cy).attr('y2', cy).style('stroke', pal.base).style('stroke-width', 1.5);
+  g.append('line').attr('x1', (r) => x(P(r, 'first_race'))).attr('x2', (r) => x(P(r, 'last_race'))).attr('y1', cy).attr('y2', cy).style('stroke', pal.base).style('stroke-width', 1.5);
   g.filter((r) => r.last_win > r.first_win).append('rect')
-    .attr('x', (r) => x(r.first_win)).attr('width', (r) => x(r.last_win) - x(r.first_win))
+    .attr('x', (r) => x(P(r, 'first_win'))).attr('width', (r) => x(P(r, 'last_win')) - x(P(r, 'first_win')))
     .attr('y', cy - 3.5).attr('height', 7).attr('rx', 3.5).style('fill', 'url(#span-grad)');
-  g.filter((r) => r.active).append('line').attr('x1', (r) => x(r.last_race) + rad + 2).attr('x2', (r) => x(r.last_race) + rad + 14)
+  g.filter((r) => r.active).append('line').attr('x1', (r) => x(P(r, 'last_race')) + rad + 2).attr('x2', (r) => x(P(r, 'last_race')) + rad + 14)
     .attr('y1', cy).attr('y2', cy).style('stroke', pal.lr).style('stroke-width', 1.5).style('stroke-dasharray', '2 2.5');
   g.each(function (r) {
-    d3.select(this).selectAll('.win').data(r.win_races).join('line').attr('class', 'win')
+    d3.select(this).selectAll('.win').data(r.winPos[axis]).join('line').attr('class', 'win')
       .attr('x1', (n) => x(n)).attr('x2', (n) => x(n)).attr('y1', cy - 5).attr('y2', cy + 5)
       .style('stroke', '#6F68D6').style('stroke-width', 1).style('stroke-opacity', 0.55);
   });
   svg.append('text').attr('class', 'wins-h').attr('x', W - 2).attr('y', m.top - 10).attr('text-anchor', 'end').text('Wins');
   g.append('text').attr('class', 'wins-n').attr('x', W - 2).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.wins);
-  if (showNotes) g.filter((r) => NOTES[r.id]).each(function (r) {
+  const notes = axis === 'race' ? NOTES : axis === 'age' ? AGE_NOTES : {};
+  if (showNotes) g.filter((r) => notes[r.id]).each(function (r) {
     const gg = d3.select(this);
-    const x0 = x(r.last_race) + rad + (r.active ? 20 : 8);
-    const t = gg.append('text').attr('class', 'note').attr('y', cy).attr('dy', '0.35em').text(NOTES[r.id](r));
+    const x0 = x(P(r, 'last_race')) + rad + (r.active ? 20 : 8);
+    const t = gg.append('text').attr('class', 'note').attr('y', cy).attr('dy', '0.35em').text(notes[r.id](r));
     const len = t.node().getComputedTextLength();
     if (x0 + 18 + len <= W - m.right - 8) {
       t.attr('x', x0 + 18);
       gg.append('line').attr('class', 'note-line').attr('x1', x0).attr('x2', x0 + 13).attr('y1', cy).attr('y2', cy);
-    } else if (x(r.first_race) + rad + 10 + len <= x(r.first_win) - rad - 10) {
-      t.attr('x', (x(r.first_race) + x(r.first_win)) / 2).attr('text-anchor', 'middle').classed('note-in', true).raise();
+    } else if (x(P(r, 'first_race')) + rad + 10 + len <= x(P(r, 'first_win')) - rad - 10) {
+      t.attr('x', (x(P(r, 'first_race')) + x(P(r, 'first_win'))) / 2).attr('text-anchor', 'middle').classed('note-in', true).raise();
+    } else if (x(P(r, 'first_race')) - rad - 18 - len >= m.left + 6) {
+      const x1 = x(P(r, 'first_race')) - rad - 4;
+      t.attr('x', x1 - 18).attr('text-anchor', 'end');
+      gg.append('line').attr('class', 'note-line').attr('x1', x1 - 13).attr('x2', x1).attr('y1', cy).attr('y2', cy);
     } else t.remove();
   });
-  const dot = (f, st) => g.append('circle').attr('cx', (r) => x(r[f])).attr('cy', cy).attr('r', rad)
+  const dot = (f, st) => g.append('circle').attr('cx', (r) => x(P(r, f))).attr('cy', cy).attr('r', rad)
     .each(function () { Object.entries(st).forEach(([k, v]) => this.style.setProperty(k, v)); });
   dot('first_race', { fill: pal.bg, stroke: pal.fr, 'stroke-width': '1.5' });
   dot('last_race', { fill: pal.lr });
@@ -226,10 +270,10 @@ function draw() {
   dot('first_win', { fill: pal.fw });
 
   const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.append(tip);
-  const line = (label, n, where) => {
+  const line = (label, n, where, age) => {
     const p = document.createElement('div');
     const s = document.createElement('span'); s.className = 'm'; s.textContent = label + ': ';
-    p.append(s, document.createTextNode(`race ${n} — ${where}`)); return p;
+    p.append(s, document.createTextNode(`race ${n} — ${where} (age ${Math.floor(age)})`)); return p;
   };
   g.on('pointerenter', function (ev, r) {
     d3.select(this).classed('on', true);
@@ -238,8 +282,8 @@ function draw() {
     sub.textContent = `${r.nationality} · ${r.wins} win${r.wins === 1 ? '' : 's'} in ${r.last_race} races · ${r.first_season}–${r.active ? 'still racing' : r.last_season}`;
     const extra = [];
     if (r.titles.length) { const t = document.createElement('div'); t.textContent = `World champion ${r.titles.length > 1 ? r.titles.length + '× ' : ''}(${r.titles.join(', ')})`; t.style.color = '#B8862B'; extra.push(t); }
-    tip.replaceChildren(b, sub, ...extra, line('First race', r.first_race, r.first_race_label), line('First win', r.first_win, r.first_win_label),
-      line('Last win', r.last_win, r.last_win_label), line('Last race', r.last_race, r.last_race_label));
+    tip.replaceChildren(b, sub, ...extra, line('First race', r.first_race, r.first_race_label, r.pos.age.first_race), line('First win', r.first_win, r.first_win_label, r.pos.age.first_win),
+      line('Last win', r.last_win, r.last_win_label, r.pos.age.last_win), line('Last race', r.last_race, r.last_race_label, r.pos.age.last_race));
     tip.hidden = false;
   }).on('pointermove', (ev) => {
     const box = el.getBoundingClientRect();

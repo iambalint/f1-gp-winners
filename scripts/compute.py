@@ -39,6 +39,9 @@ for did, races in careers.items():
         "last_win_label": f'{order[wins[-1]-1][0]} {lw["name"]}',
         "last_race_label": f'{order[-1][0]} {l["name"]}',
         "first_season": order[0][0], "last_season": order[-1][0],
+        "dob": drv.get("dateOfBirth"),
+        "dates": [f["date"], fw["date"], lw["date"], l["date"]],
+        "win_dates": [seen[order[i - 1]]["date"] for i in wins],
     })
 
 latest = max(r["last_season"] for r in rows)
