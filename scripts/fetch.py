@@ -35,3 +35,9 @@ for i, did in enumerate(ids):
     careers[did] = paged(f"drivers/{did}/results/")
     print(i, did, len(careers[did]), flush=True)
 json.dump(careers, open(f"{OUT}/careers.json", "w"))
+
+champs = {}
+for y in range(1950, int(winners[-1]["season"]) + 1):
+    L = get(f"{BASE}/{y}/driverstandings/1/")["MRData"]["StandingsTable"]["StandingsLists"]
+    champs[y] = L[0]["DriverStandings"][0]["Driver"]["driverId"] if L else None
+json.dump(champs, open(f"{OUT}/champs.json", "w"))

@@ -1,6 +1,7 @@
 import json, os
 D = os.path.dirname(os.path.abspath(__file__))
 careers = json.load(open(f"{D}/careers.json"))
+champs = json.load(open(f"{D}/champs.json"))  # season -> driverId
 
 def is_indy(r):
     return r["Circuit"]["circuitId"] == "indianapolis" and int(r["season"]) <= 1960
@@ -26,7 +27,9 @@ for did, races in careers.items():
     f, l = seen[order[0]], seen[order[-1]]
     fw, lw = seen[order[wins[0] - 1]], seen[order[wins[-1] - 1]]
     rows.append({
+        "id": did,
         "driver": f'{drv["givenName"]} {drv["familyName"]}',
+        "titles": sorted(int(y) for y, c in champs.items() if c == did),
         "nationality": drv["nationality"],
         "first_race": 1, "first_win": wins[0], "last_win": wins[-1], "last_race": len(order),
         "wins": len(wins),

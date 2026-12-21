@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>F1 Grand Prix winners: when the wins came in their careers</title>
 <meta name="description" content="A connected dot plot of every Formula 1 Grand Prix winner: first race, first win, last win and last race, counted in career races.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="F1 Grand Prix winners: when the wins came in their careers">
+<meta property="og:description" content="Every Formula 1 Grand Prix winner's career in one chart: first race, first win, every win, last win and last race.">
+<meta property="og:url" content="https://iambalint.github.io/f1-gp-winners/">
+<meta property="og:image" content="https://iambalint.github.io/f1-gp-winners/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
@@ -32,17 +40,31 @@
   .wins-n { fill: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .wins-h { fill: var(--faint); font-size: 11px; }
   .row.on .wins-n { fill: var(--fg); font-weight: 600; }
+  .key-crown { width: 12px; height: 10px; border-radius: 0; }
+  .crown { fill: #E2A93B; }
+  .crown-n { fill: #B8862B; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .note { fill: var(--muted); font-family: Fraunces, Georgia, serif; font-style: italic; font-size: 12.5px; }
+  .note-in { paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; }
+  .note-line { stroke: var(--fr); stroke-width: 1; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  input[type=search] { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; width: 190px; }
+  label.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .row.hl .band { fill: #F49A7E; opacity: .16; }
+  .row.hl .name { fill: #1F1F29; font-weight: 600; }
   .key-span { width: 22px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(124,131,242,.45), rgba(244,154,126,.45)); }
   label.sort { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
   .chart { position: relative; min-height: 600px; }
-  .chart svg { display: block; width: 100%; font-family: inherit; }
+  .chart svg { display: block; width: 100%; height: auto; font-family: inherit; }
   .tick text { fill: var(--faint); font-size: 12px; }
   .tick line { stroke: var(--grid); }
   .axis-label { fill: var(--faint); font-size: 12px; }
   .name { fill: #3A3A44; font-size: 12px; }
+  body.og main { padding-top: 34px; gap: 14px; }
+  body.og .lede, body.og .controls, body.og details, body.og footer { display: none; }
   .row { cursor: default; }
+  .band { fill: transparent; }
   .row.on .name { fill: #1F1F29; font-weight: 600; }
   .row.on .band { fill: var(--fw); opacity: .08; }
   .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(30,30,50,.10), 0 2px 6px rgba(30,30,50,.06); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.55; max-width: 320px; z-index: 2; }
@@ -66,7 +88,12 @@
       <span><i class="key key-lr"></i>Last race</span>
       <span><i class="key key-tick"></i>Each tick is one win</span>
       <span><i class="key key-active"></i>Still racing</span>
+      <span><svg class="key key-crown" viewBox="0 0 10 8" aria-hidden="true"><path class="crown" d="M0,8 L0,1.5 L2.8,4.2 L5,0 L7.2,4.2 L10,1.5 L10,8 Z"/></svg>World champion (number = titles)</span>
     </div>
+    <div class="controls">
+    <input type="search" id="find" list="drivers" placeholder="Find a driver" aria-label="Find a driver">
+    <datalist id="drivers"></datalist>
+    <label class="toggle"><input type="checkbox" id="notes" checked> Show notes</label>
     <label class="sort">Sort by
       <select id="sort" aria-label="Sort drivers by">
         <option value="last_race">Races started</option>
@@ -76,6 +103,7 @@
         <option value="driver">Name</option>
       </select>
     </label>
+    </div>
   </div>
 
   <div class="card"><div class="chart" id="chart"></div></div>
@@ -89,8 +117,32 @@
 
 <script>
 const DATA = __DATA__;
+if (new URLSearchParams(location.search).has('og')) document.body.classList.add('og');
 let sortKey = 'last_race';
 document.getElementById('count').textContent = DATA.length;
+let highlight = null, showNotes = true;
+const NOTES = {
+  fangio: (r) => `Best win rate ever: ${r.wins} wins in ${r.last_race} races`,
+  perez: (r) => `Longest wait: ${r.first_win} races to a first win`,
+  hamilton: (r) => `First win in race ${r.first_win}`,
+  maldonado: (r) => `His only win, in race ${r.first_win}`,
+  antonelli: (r) => `Champion after just ${r.last_race} races`,
+};
+const dl = document.getElementById('drivers');
+DATA.map((r) => r.driver).sort((a, b) => a.localeCompare(b)).forEach((n) => { const o = document.createElement('option'); o.value = n; dl.append(o); });
+document.getElementById('notes').addEventListener('change', (e) => { showNotes = e.target.checked; draw(); });
+document.getElementById('find').addEventListener('input', (e) => {
+  const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const q = norm(e.target.value);
+  const hits = q ? DATA.filter((r) => norm(r.driver).includes(q)) : [];
+  const exact = hits.find((r) => norm(r.driver) === q);
+  highlight = exact ? exact.driver : hits.length === 1 ? hits[0].driver : null;
+  draw();
+  if (highlight) {
+    const row = el.querySelector('.row.hl');
+    if (row) { const b = row.getBoundingClientRect(); window.scrollBy({ top: b.top - window.innerHeight / 2, behavior: 'smooth' }); }
+  }
+});
 document.getElementById('sort').addEventListener('change', (e) => { sortKey = e.target.value; draw(); });
 
 const el = document.getElementById('chart');
@@ -110,13 +162,15 @@ function draw() {
   const svg = d3.select(el).append('svg').attr('role', 'img')
     .attr('aria-label', 'Connected dot plot: for each Formula 1 Grand Prix winner, the race number of their first race, first win, last win and last race.');
   const probe = svg.append('text').attr('class', 'name');
+  const probeN = svg.append('text').attr('class', 'crown-n');
+  const nameLen = new Map(), crownW = (r) => !r.titles.length ? 0 : 15 + (r.titles.length > 1 ? (probeN.text(r.titles.length), probeN.node().getComputedTextLength() + 2) : 0);
   let nameW = 0;
-  rows.forEach((r) => { probe.text(r.driver); nameW = Math.max(nameW, probe.node().getComputedTextLength()); });
-  probe.remove();
+  rows.forEach((r) => { probe.text(r.driver); const L = probe.node().getComputedTextLength(); nameLen.set(r.driver, L); nameW = Math.max(nameW, L + crownW(r)); });
+  probe.remove(); probeN.remove();
 
   const m = { top: 28, right: 46, bottom: 38, left: nameW + 12 };
   const H = m.top + m.bottom + rows.length * rowH;
-  svg.attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+  svg.attr('viewBox', `0 0 ${W} ${H}`);
   const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.last_race)]).nice().range([m.left, W - m.right]);
   const y = d3.scaleBand().domain(rows.map((r) => r.driver)).range([m.top, H - m.bottom]).padding(0.2);
   const ticks = Math.max(3, Math.floor((W - m.left) / 70));
@@ -129,10 +183,16 @@ function draw() {
   grad.append('stop').attr('offset', '0%').attr('stop-color', pal.fw).attr('stop-opacity', 0.28);
   grad.append('stop').attr('offset', '100%').attr('stop-color', pal.lw).attr('stop-opacity', 0.28);
 
-  const g = svg.append('g').selectAll('g').data(rows).join('g').attr('class', 'row').attr('transform', (r) => `translate(0,${y(r.driver)})`);
+  const g = svg.append('g').selectAll('g').data(rows).join('g').attr('class', (r) => 'row' + (r.driver === highlight ? ' hl' : '')).attr('transform', (r) => `translate(0,${y(r.driver)})`);
   const bh = y.bandwidth(), cy = bh / 2, rad = Math.min(4.5, bh / 2);
-  g.append('rect').attr('class', 'band').attr('x', 0).attr('width', W).attr('y', -y.step() * 0.1).attr('height', y.step()).style('fill', 'transparent');
+  g.append('rect').attr('class', 'band').attr('x', 0).attr('width', W).attr('y', -y.step() * 0.1).attr('height', y.step());
   g.append('text').attr('class', 'name').attr('x', m.left - 10).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.driver);
+  g.filter((r) => r.titles.length).each(function (r) {
+    const cx = m.left - 10 - nameLen.get(r.driver) - 5 - 10;
+    const gg = d3.select(this);
+    gg.append('path').attr('class', 'crown').attr('d', 'M0,8 L0,1.5 L2.8,4.2 L5,0 L7.2,4.2 L10,1.5 L10,8 Z').attr('transform', `translate(${cx},${cy - 4.6})`);
+    if (r.titles.length > 1) gg.append('text').attr('class', 'crown-n').attr('x', cx - 2).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'end').text(r.titles.length);
+  });
   g.append('line').attr('x1', (r) => x(r.first_race)).attr('x2', (r) => x(r.last_race)).attr('y1', cy).attr('y2', cy).style('stroke', pal.base).style('stroke-width', 1.5);
   g.filter((r) => r.last_win > r.first_win).append('rect')
     .attr('x', (r) => x(r.first_win)).attr('width', (r) => x(r.last_win) - x(r.first_win))
@@ -146,6 +206,18 @@ function draw() {
   });
   svg.append('text').attr('class', 'wins-h').attr('x', W - 2).attr('y', m.top - 10).attr('text-anchor', 'end').text('Wins');
   g.append('text').attr('class', 'wins-n').attr('x', W - 2).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.wins);
+  if (showNotes) g.filter((r) => NOTES[r.id]).each(function (r) {
+    const gg = d3.select(this);
+    const x0 = x(r.last_race) + rad + (r.active ? 20 : 8);
+    const t = gg.append('text').attr('class', 'note').attr('y', cy).attr('dy', '0.35em').text(NOTES[r.id](r));
+    const len = t.node().getComputedTextLength();
+    if (x0 + 18 + len <= W - m.right - 8) {
+      t.attr('x', x0 + 18);
+      gg.append('line').attr('class', 'note-line').attr('x1', x0).attr('x2', x0 + 13).attr('y1', cy).attr('y2', cy);
+    } else if (x(r.first_race) + rad + 10 + len <= x(r.first_win) - rad - 10) {
+      t.attr('x', (x(r.first_race) + x(r.first_win)) / 2).attr('text-anchor', 'middle').classed('note-in', true).raise();
+    } else t.remove();
+  });
   const dot = (f, st) => g.append('circle').attr('cx', (r) => x(r[f])).attr('cy', cy).attr('r', rad)
     .each(function () { Object.entries(st).forEach(([k, v]) => this.style.setProperty(k, v)); });
   dot('first_race', { fill: pal.bg, stroke: pal.fr, 'stroke-width': '1.5' });
@@ -164,7 +236,9 @@ function draw() {
     const b = document.createElement('b'); b.textContent = r.driver;
     const sub = document.createElement('div'); sub.className = 'm';
     sub.textContent = `${r.nationality} · ${r.wins} win${r.wins === 1 ? '' : 's'} in ${r.last_race} races · ${r.first_season}–${r.active ? 'still racing' : r.last_season}`;
-    tip.replaceChildren(b, sub, line('First race', r.first_race, r.first_race_label), line('First win', r.first_win, r.first_win_label),
+    const extra = [];
+    if (r.titles.length) { const t = document.createElement('div'); t.textContent = `World champion ${r.titles.length > 1 ? r.titles.length + '× ' : ''}(${r.titles.join(', ')})`; t.style.color = '#B8862B'; extra.push(t); }
+    tip.replaceChildren(b, sub, ...extra, line('First race', r.first_race, r.first_race_label), line('First win', r.first_win, r.first_win_label),
       line('Last win', r.last_win, r.last_win_label), line('Last race', r.last_race, r.last_race_label));
     tip.hidden = false;
   }).on('pointermove', (ev) => {
