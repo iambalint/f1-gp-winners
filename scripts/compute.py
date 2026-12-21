@@ -30,6 +30,7 @@ for did, races in careers.items():
         "nationality": drv["nationality"],
         "first_race": 1, "first_win": wins[0], "last_win": wins[-1], "last_race": len(order),
         "wins": len(wins),
+        "win_races": wins,
         "first_race_label": f'{order[0][0]} {f["name"]}',
         "first_win_label": f'{order[wins[0]-1][0]} {fw["name"]}',
         "last_win_label": f'{order[wins[-1]-1][0]} {lw["name"]}',
@@ -37,6 +38,9 @@ for did, races in careers.items():
         "first_season": order[0][0], "last_season": order[-1][0],
     })
 
+latest = max(r["last_season"] for r in rows)
+for r in rows:
+    r["active"] = r["last_season"] == latest
 rows.sort(key=lambda r: -r["last_race"])
 meta = [{"label": "compute.py", "value": open(__file__).read(), "type": "code", "lang": "python"},
         {"label": "Input", "value": "Jolpica (Ergast) F1 API: results/1 and drivers/{id}/results for every winner"}]
